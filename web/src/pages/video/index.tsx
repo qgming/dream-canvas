@@ -27,7 +27,7 @@ import { resolveMediaUrl, uploadMediaFile } from "@/services/file-storage";
 import { AssetMedia } from "@/components/canvas/asset-media";
 import { resolveImageUrl, ensureImagePreview, getImagePreviewRevision, previewUrlFor, subscribeImagePreviews, uploadImage } from "@/services/image-storage";
 import { createVideoGenerationTask, waitForVideoGenerationTask, isVideoTaskFailed, storeGeneratedVideo, type VideoGenerationTask } from "@/services/api/video";
-import { GenerationProgress } from "@/components/generation-progress";
+import { GenerationMedia } from "@/components/generation-media";
 import { GenerationStateError, type GenerationTask } from "@/services/api/tasks";
 import { Link } from "react-router-dom";
 import { ApiError, captureSession } from "@/services/api/client";
@@ -60,6 +60,7 @@ type GenerationResult = {
     taskId?: string;
     video?: GeneratedVideo;
     error?: string;
+    startedAt?: number;
 };
 
 type GenerationLog = {
@@ -95,6 +96,7 @@ export default function VideoPage() {
     const addAsset = useAssetStore((state) => state.addAsset);
     const { recordId: draftRecordId, setRecordId, prompt, setPrompt, selectedModel, setSelectedModel, parameters, setParameters, referenceModes, setReferenceModes, references, setReferences, clearDraft, hydrated: draftReady, error: draftError, load: loadDraft, retrySave: retryDraftSave } = useWorkbenchDraft("video");
     const [results, setResults] = useState<GenerationResult[]>([]);
+    const [freshHistory, setFreshHistory] = useState<Set<string>>(() => new Set());
     const [logs, setLogs] = useState<GenerationLog[]>([]);
     const [logsError, setLogsError] = useState("");
     const [logsLoading, setLogsLoading] = useState(true);
@@ -255,7 +257,7 @@ export default function VideoPage() {
         setRunning(true);
         if (agentTaskId) updateAgentTask(agentTaskId, { status: "running", error: undefined });
         setPreviewLog(null);
-        setResults([{ id: nanoid(), status: "pending" }]);
+        setResults([{ id: draftRecordId, status: "pending", startedAt: Date.now() }]);
         const batchStartedAt = performance.now();
         setStartedAt(batchStartedAt);
         let submitted: GenerationLog | undefined;
@@ -266,7 +268,7 @@ export default function VideoPage() {
             assertSession();
             const task = await createVideoGenerationTask(snapshot.config, snapshot.text, snapshot.references, { workbenchRecordId: recordId });
             const log = buildLog({ id: recordId, prompt: snapshot.text, model, config: snapshot.config, references: snapshot.references, durationMs: 0, status: "pending", task });
-            setResults([{ id: log.id, taskId: task.id, status: "pending" }]);
+            setResults((value) => [{ ...value[0], id: log.id, taskId: task.id, status: "pending" }]);
             submitted = log;
             const saved = await saveLog(log, false);
             void pollGenerationLog(saved, snapshot.config, agentTaskId);
@@ -279,7 +281,7 @@ export default function VideoPage() {
                 return;
             }
             const errorMessage = error instanceof Error ? error.message : t("workbench.generationFailed");
-            setResults([{ id: nanoid(), status: "failed", error: errorMessage }]);
+            setResults((value) => [{ ...value[0], id: recordId, status: "failed", error: errorMessage }]);
             if (agentTaskId) updateAgentTask(agentTaskId, { status: "failed", successCount: 0, failCount: 1, error: errorMessage });
             try { await saveLog(buildLog({ id: recordId, prompt: snapshot.text, model, config: snapshot.config, references: snapshot.references, durationMs: performance.now() - batchStartedAt, status: "failed", error: errorMessage })); }
             catch (saveError) { if (!(saveError instanceof ApiError && saveError.code === "record_removed")) setLogsError(saveError instanceof Error ? saveError.message : appI18n.t("workspace.saveRecordFailed")); }
@@ -388,6 +390,7 @@ export default function VideoPage() {
     const saveLog = async (log: GenerationLog, resumePending = true) => {
         assertSession();
         const saved = await saveWorkbenchRecord("video", serializeLog(log));
+        if (log.status === "success") setFreshHistory((value) => new Set([...value, log.id]));
         await refreshLogs(resumePending);
         return { ...log, recordVersion: saved.recordVersion };
     };
@@ -430,7 +433,7 @@ export default function VideoPage() {
             } }));
             if (controller.signal.aborted) return;
             const nextVideo: GeneratedVideo = { id: nanoid(), url: stored.url, storageKey: stored.storageKey, durationMs: stored.durationMs || 0, width: stored.width || 0, height: stored.height || 0, bytes: stored.bytes, mimeType: stored.mimeType };
-            setResults((value) => value.map((item) => item.id === log.id ? { id: log.id, status: "success", video: nextVideo } : item));
+            setResults((value) => value.map((item) => item.id === log.id ? { ...item, status: "success", video: nextVideo } : item));
             if (agentTaskId) updateAgentTask(agentTaskId, { status: "succeeded", successCount: 1, failCount: 0, error: undefined });
             await saveOutcome({ ...log, status: "success", durationMs: Date.now() - log.createdAt, video: nextVideo, error: undefined });
             if (!controller.signal.aborted) notify.success(t("videoWorkbench.generated"));
@@ -449,7 +452,7 @@ export default function VideoPage() {
                 notify.warning(errorMessage);
                 return;
             }
-            setResults((value) => value.map((item) => item.id === log.id ? { id: log.id, status: "failed", error: errorMessage } : item));
+            setResults((value) => value.map((item) => item.id === log.id ? { ...item, status: "failed", error: errorMessage } : item));
             if (agentTaskId) updateAgentTask(agentTaskId, { status: "failed", successCount: 0, failCount: 1, error: errorMessage });
             await saveOutcome({ ...log, status: "failed", durationMs: Date.now() - log.createdAt, error: errorMessage });
             notify.error(errorMessage);
@@ -481,7 +484,7 @@ export default function VideoPage() {
         <div className="flex h-full flex-col overflow-hidden bg-background text-foreground">
             <main className="flex min-h-0 flex-1 overflow-hidden">
                 <AnimatedSidePanel id="video-history-panel" open={desktop && historyPanelOpen} width="var(--secondary-sidebar-width)" panelClassName="thin-scrollbar min-h-0 overflow-y-auto border-r border-border bg-sidebar px-3 pb-4 pt-5 text-sidebar-foreground">
-                    <WorkbenchHistory kind="video" unavailable={logsLoading || Boolean(logsError)} logs={logs} activeLogId={previewLog?.id} onCreateSession={createSession} onDeleteLog={deleteLog} onPreviewLog={previewGenerationLog} />
+                    <WorkbenchHistory kind="video" freshIds={freshHistory} unavailable={logsLoading || Boolean(logsError)} logs={logs} activeLogId={previewLog?.id} onCreateSession={createSession} onDeleteLog={deleteLog} onPreviewLog={previewGenerationLog} />
                 </AnimatedSidePanel>
 
                 <section className="grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start overflow-y-auto xl:content-stretch xl:grid-cols-[360px_minmax(0,1fr)] xl:overflow-hidden 2xl:grid-cols-[420px_minmax(0,1fr)]">
@@ -569,7 +572,7 @@ export default function VideoPage() {
                         </div>
                         {results.length ? (
                             <div className="grid gap-4">
-                                {results.map((result) => (result.status === "success" && result.video ? <ResultVideoCard key={result.id} video={result.video} onSaveAsset={saveResultToAssets} /> : ["confirmation_required", "disconnected"].includes(result.status) ? <div key={result.id} className="flex aspect-video flex-col items-center justify-center gap-4 rounded-lg border border-warning/25 p-5"><GenerationProgress task={{ ...result.taskState, status: result.status, error: result.error }} /><div className="flex gap-3"><Button variant="ghost" size="sm" disabled={running} onClick={() => void refreshLogs()}>{t("workspace.reload")}</Button><Link className="self-center text-xs underline" to={`/settings/tasks?taskId=${encodeURIComponent(result.taskId || "")}`}>{t("workspace.taskDetails")}</Link></div></div> : result.status === "failed" ? <FailedVideoCard key={result.id} error={result.error || t("workbench.generationFailed")} onRetry={retryResult} /> : <PendingVideoCard key={result.id} task={result.taskState} />))}
+                                {results.map((result) => <ResultVideoCard key={result.id} result={result} onSaveAsset={saveResultToAssets} onRetry={retryResult} onReload={() => void refreshLogs()} running={running} />)}
                             </div>
                         ) : (
                             <div className="flex min-h-[320px] flex-col items-center justify-center text-center lg:min-h-[480px]">
@@ -592,7 +595,7 @@ export default function VideoPage() {
                 }}
             />
             <Dialog title={t("workbench.logs")} side="bottom" open={logsOpen} onClose={() => setLogsOpen(false)}>
-                <WorkbenchHistory kind="video" unavailable={logsLoading || Boolean(logsError)} logs={logs} activeLogId={previewLog?.id} onCreateSession={createSession} onDeleteLog={deleteLog} onPreviewLog={previewGenerationLog} />
+                <WorkbenchHistory kind="video" freshIds={freshHistory} unavailable={logsLoading || Boolean(logsError)} logs={logs} activeLogId={previewLog?.id} onCreateSession={createSession} onDeleteLog={deleteLog} onPreviewLog={previewGenerationLog} />
             </Dialog>
             <Dialog title={t("workbench.settings")} side="bottom" className="h-[82dvh]" open={settingsOpen} onClose={() => setSettingsOpen(false)}>
                 <div className="space-y-4" inert={!draftReady}>
@@ -606,12 +609,17 @@ export default function VideoPage() {
     );
 }
 
-function ResultVideoCard({ video, onSaveAsset }: { video: GeneratedVideo; onSaveAsset: (video: GeneratedVideo) => void }) {
+function ResultVideoCard({ result, onSaveAsset, onRetry, onReload, running }: { result: GenerationResult; onSaveAsset: (video: GeneratedVideo) => void; onRetry: () => void; onReload: () => void; running: boolean }) {
     const { t } = useTranslation();
+    const video = result.video;
+    const paused = result.status === "confirmation_required" || result.status === "disconnected";
+    const poster = previewUrlFor(video?.storageKey);
     return (
         <div className="@container overflow-hidden rounded-lg border border-border bg-card text-card-foreground">
-            <video src={video.url} controls preload="none" className="aspect-video w-full bg-black object-contain" />
-            <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-2.5">
+            <GenerationMedia className="aspect-video w-full" loading={result.status === "pending" || paused} failed={result.status === "failed"} error={result.error || t("workbench.generationFailed")} task={paused ? { ...result.taskState, status: result.status, error: result.error } : result.taskState} startedAt={result.startedAt} src={poster} actions={paused ? <div className="flex gap-3"><Button variant="ghost" size="sm" disabled={running} onClick={onReload}>{t("workspace.reload")}</Button><Link className="self-center text-xs underline" to={`/settings/tasks?taskId=${encodeURIComponent(result.taskId || "")}`}>{t("workspace.taskDetails")}</Link></div> : result.status === "failed" ? <Button variant="outline" size="sm" onClick={onRetry}>{t("workbench.retry")}</Button> : undefined}>
+                {video ? <video src={video.url} poster={poster} controls preload="none" className="size-full bg-black object-contain" /> : null}
+            </GenerationMedia>
+            {video ? <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-2.5">
                 <div className="flex min-w-0 items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">
                     <span className="truncate">
                         {video.width}x{video.height}
@@ -631,36 +639,7 @@ function ResultVideoCard({ video, onSaveAsset }: { video: GeneratedVideo; onSave
                         </Button>
                     </Tooltip>
                 </div>
-            </div>
-        </div>
-    );
-}
-
-function PendingVideoCard({ task }: { task?: GenerationTask }) {
-    return (
-        <div className="relative aspect-video overflow-hidden rounded-lg border border-dashed border-border bg-card">
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-muted-foreground ">
-                <GenerationProgress task={task} />
-            </div>
-        </div>
-    );
-}
-
-function FailedVideoCard({ error, onRetry }: { error: string; onRetry: () => void }) {
-    const { t } = useTranslation();
-    return (
-        <div className="overflow-hidden rounded-lg border border-destructive/25 bg-destructive/5">
-            <div className="flex aspect-video flex-col items-center justify-center gap-3 p-5 text-center">
-                <div className="text-sm font-medium text-destructive">{t("workbench.failed")}</div>
-                <p className="!mb-0 !text-xs !text-destructive">
-                    {error}
-                </p>
-            </div>
-            <div className="flex justify-end border-t border-destructive/25 p-3">
-                <Button variant="destructive" size="sm" onClick={onRetry}>
-                    {t("workbench.retry")}
-                </Button>
-            </div>
+            </div> : null}
         </div>
     );
 }

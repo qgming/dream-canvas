@@ -10,3 +10,4 @@ backups/
 .idea
 web/public/plugins/
 references/
+.alma-snapshots

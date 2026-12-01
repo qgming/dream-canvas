@@ -801,6 +801,9 @@ export default {
     "assistantPrompt": "Describe what you want to create or do…",
     "assetDeleted": "Asset deleted",
     "assetUnavailable": "This asset is temporarily unavailable",
+    "preparingPreview": "Preparing the preview…",
+    "previewUnavailable": "Preview unavailable",
+    "mediaDecodeFailed": "The result is saved, but its preview could not be loaded. Retry loading the preview.",
     "remoteProjectDeleted": "The server project was deleted. Content on this page has been retained.",
     "remoteProjectUpdated": "The project was updated in another page or tool",
     "savePreserved": "Save failed. Unsaved content has been retained.",
@@ -835,7 +838,7 @@ export default {
         title: "Dream Canvas",
         description: "Dream Canvas: an AI canvas workspace for image creation",
     },
-    theme: { toggle: "Toggle theme" },
+    theme: { toggle: "Toggle theme", cycle: "Current theme: {{current}}. Switch to {{next}}" },
     common: {
         cancel: "Cancel",
         save: "Save",

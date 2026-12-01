@@ -18,6 +18,8 @@ function clampScale(value: number) {
 
 export function MediaPreview({ src, alt, className, triggerClassName, style, previewSrc, gallery, open: controlled, onOpenChange }: { src: string; alt: string; className?: string; triggerClassName?: string; style?: CSSProperties; previewSrc?: string; gallery?: PreviewImage[]; open?: boolean; onOpenChange?: (value: boolean) => void }) {
     const [opened, setOpened] = useState(false);
+    const [triggerFailed, setTriggerFailed] = useState(false);
+    useEffect(() => setTriggerFailed(false), [src]);
     const [scale, setScale] = useState(1);
     const [rotation, setRotation] = useState(0);
     const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -168,7 +170,7 @@ export function MediaPreview({ src, alt, className, triggerClassName, style, pre
     };
 
     return <>
-        <button type="button" style={style} className={cn("block w-full cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", triggerClassName)} onClick={() => change(true)} aria-label={alt}><img src={src} alt={alt} className={className} loading="lazy" /></button>
+        <button type="button" style={style} className={cn("block w-full cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", triggerClassName)} onClick={() => change(true)} aria-label={alt}><img src={triggerFailed && previewSrc ? previewSrc : src} alt={alt} className={className} loading="lazy" onError={() => setTriggerFailed(true)} /></button>
         <Dialog open={isOpen} title={current?.alt || alt} onClose={() => change(false)} width="fit-content" headerActions={<>
             {gallery && gallery.length > 1 ? <div className="flex items-center gap-2">
                 <Button variant="ghost" size="icon" title={t("ui.previousImage")} aria-label={t("ui.previousImage")} disabled={index === 0} onClick={() => move(-1)}><ChevronLeft /></Button>

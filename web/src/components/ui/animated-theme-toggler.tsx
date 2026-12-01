@@ -1,68 +1,39 @@
-import { useCallback, useEffect, useState } from "react";
-import { Moon, Sun } from "lucide-react";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { ThemeToggler, type ThemeSelection } from "@animate-ui/react/primitives/effects/theme-toggler";
+import { ThemeToggler } from "@animate-ui/react/primitives/effects/theme-toggler";
+import { useThemeStore } from "@/stores/use-theme-store";
 
 import { Button, type ButtonProps } from "./button";
 
-type ThemeMode = "light" | "dark";
+const themeIcons = { light: Sun, dark: Moon, system: Monitor };
+const nextThemes = { system: "light", light: "dark", dark: "system" } as const;
 
-interface AnimatedThemeTogglerProps extends ButtonProps {
-    theme?: ThemeMode;
-    targetTheme?: ThemeMode;
-    onThemeChange?: (theme: ThemeMode) => void;
-}
-
-function documentTheme(): ThemeMode {
-    return typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light";
-}
-
-function systemTheme(): ThemeMode {
-    return typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
-
-export const AnimatedThemeToggler = ({ children, className, theme, targetTheme, onThemeChange, onClick, ...props }: AnimatedThemeTogglerProps) => {
+export const AnimatedThemeToggler = ({ children, onClick, ...props }: ButtonProps) => {
     const { t } = useTranslation();
-    const [resolvedTheme, setResolvedTheme] = useState<ThemeMode>(() => theme ?? documentTheme());
-
-    useEffect(() => {
-        if (theme) {
-            setResolvedTheme(theme);
-            return;
-        }
-        const update = () => setResolvedTheme(documentTheme());
-        update();
-        const observer = new MutationObserver(update);
-        observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-        return () => observer.disconnect();
-    }, [theme]);
-
-    const setTheme = useCallback((next: ThemeSelection) => {
-        const resolved = next === "system" ? systemTheme() : next;
-        setResolvedTheme(resolved);
-        document.documentElement.classList.toggle("dark", resolved === "dark");
-        document.documentElement.style.colorScheme = resolved;
-        onThemeChange?.(resolved);
-    }, [onThemeChange]);
+    const mode = useThemeStore((state) => state.mode);
+    const theme = useThemeStore((state) => state.theme);
+    const setTheme = useThemeStore((state) => state.setTheme);
 
     return (
-        <ThemeToggler theme={resolvedTheme} resolvedTheme={resolvedTheme} setTheme={setTheme}>
-            {({ resolved, toggleTheme }) => (
-                <Button
+        <ThemeToggler theme={mode} resolvedTheme={theme} setTheme={setTheme}>
+            {({ effective, toggleTheme }) => {
+                const next = nextThemes[effective];
+                const Icon = themeIcons[effective];
+                const label = t("theme.cycle", { current: t(`settings.${effective}`), next: t(`settings.${next}`) });
+                return <Button
                     variant="ghost" size="icon"
-                    className={className}
+                    {...props}
+                    title={props.title ?? label}
+                    aria-label={props["aria-label"] ?? label}
                     onClick={(event) => {
                         onClick?.(event);
                         if (event.defaultPrevented) return;
-                        const next = targetTheme ?? (resolved === "dark" ? "light" : "dark");
-                        if (next !== resolved) void toggleTheme(next);
+                        void toggleTheme(next);
                     }}
-                    {...props}
                 >
-                    {children ?? (resolved === "dark" ? <Sun /> : <Moon />)}
-                    <span className="sr-only">{props["aria-label"] || t("theme.toggle")}</span>
-                </Button>
-            )}
+                    {children ?? <Icon />}
+                </Button>;
+            }}
         </ThemeToggler>
     );
 };

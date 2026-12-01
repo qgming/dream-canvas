@@ -13,15 +13,16 @@ import { previewUrlFor, subscribeImagePreviews, getImagePreviewRevision } from "
 import { getNodeDefinition, isNodeTypeEnabled } from "@/lib/canvas/node-registry";
 import { buildNodeContext } from "@/lib/canvas/plugin-node-context";
 import { upscaleResource, UPSCALE_NODE_TYPE } from "@/lib/canvas/canvas-upscale";
-import { nodeResults } from "@/lib/canvas/canvas-node-results";
+import { nodePrimaryResultId, nodeResults } from "@/lib/canvas/canvas-node-results";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
-import { CanvasNodeType, type CanvasNodeData, type CanvasNodeImage, type CanvasNodeText, type Position } from "@/types/canvas";
+import { CanvasNodeType, type CanvasNodeData, type CanvasNodeText, type Position } from "@/types/canvas";
 import type { CanvasNodeContext, CanvasPluginHost } from "@/types/canvas-plugin";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { useTranslation } from "react-i18next";
 import { AssetMedia } from "./asset-media";
 import { GenerationProgress } from "@/components/generation-progress";
+import { GenerationMedia } from "@/components/generation-media";
 import { canvasGenerationTask, useCanvasGenerationProgress, useGenerationProgressStore } from "@/stores/use-generation-progress-store";
 import { useParams } from "react-router-dom";
 
@@ -427,7 +428,8 @@ function NodeContent(props: NodeContentRendererProps) {
         return <PluginContentBoundary content={definition.Content} ctx={props.pluginContext} />;
     }
     if (props.node.type === CanvasNodeType.Config && props.renderNodeContent) return props.renderNodeContent(props.node);
-    if (props.isBatchRoot && props.node.type === CanvasNodeType.Image) return <ImageNodeContent {...props} />;
+    if (props.node.type === CanvasNodeType.Image) return <ImageNodeContent {...props} />;
+    if (props.node.type === CanvasNodeType.Video) return <VideoNodeContent {...props} />;
     if (props.node.type === CanvasNodeType.Text && props.node.metadata?.texts?.length && (props.node.metadata.status !== "error" || props.node.metadata.texts.some((text) => text.content))) return <TextContent {...props} />;
     if (props.node.type !== CanvasNodeType.Text && props.node.metadata?.status === "loading") return <LoadingContent node={props.node} theme={props.theme} />;
     if (props.node.metadata?.status === "error") return <ErrorContent node={props.node} theme={props.theme} onRetry={props.onRetry} />;
@@ -574,7 +576,7 @@ function TextSlotStatus({ nodeId, text }: { nodeId: string; text: CanvasNodeText
 }
 
 function ImageNodeContent(props: NodeContentRendererProps) {
-    if (!props.node.metadata?.content && !props.isBatchRoot) return <EmptyImageContent {...props} />;
+    if (!props.node.metadata?.content && !props.isBatchRoot && !["loading", "error"].includes(props.node.metadata?.status || "")) return <EmptyImageContent {...props} />;
 
     return (
         <ImageContent
@@ -583,6 +585,7 @@ function ImageNodeContent(props: NodeContentRendererProps) {
             onDownloadBatchImage={props.onDownloadBatchImage}
             onRetryBatchImage={props.onRetryBatchImage}
             onDeleteBatchImage={props.onDeleteBatchImage}
+            onRetry={() => props.onRetry?.(props.node)}
         />
     );
 }
@@ -597,16 +600,24 @@ function EmptyImageContent({ theme }: NodeContentRendererProps) {
     );
 }
 
-function VideoNodeContent({ node, theme }: NodeContentRendererProps) {
+function VideoNodeContent({ node, theme, onRetry }: NodeContentRendererProps) {
     const { t } = useTranslation();
-    if (!node.metadata?.content)
+    const { id } = useParams();
+    const primaryId = nodePrimaryResultId(node);
+    const primary = nodeResults(node).find((result) => result.id === primaryId);
+    const task = useCanvasGenerationProgress(id, node.id, primaryId);
+    const status = node.metadata?.status === "error" ? "error" : primary?.status || node.metadata?.status;
+    const loading = status === "loading", failed = status === "error";
+    if (!node.metadata?.content && !loading && !failed)
         return (
             <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.placeholder }}>
                 <Video className="size-7" style={{ color: theme.node.text }} />
                 <span className="text-sm">{t("canvas.node.emptyVideo")}</span>
             </div>
         );
-    return <AssetMedia kind="video" src={node.metadata.content} assetKey={node.metadata.storageKey} videoPreview className="h-full w-full rounded-xl object-contain" data-canvas-video={node.id} />;
+    return <GenerationMedia className="size-full" loading={loading} failed={failed} task={task} src={previewUrlFor(node.metadata?.storageKey || node.metadata?.content)} error={node.metadata?.errorDetails} actions={failed ? <Button size="sm" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onRetry?.(node); }}>{t("canvas.node.retry")}</Button> : undefined}>
+        <AssetMedia kind="video" src={node.metadata?.content} assetKey={node.metadata?.storageKey} videoPreview className="h-full w-full rounded-xl object-contain" data-canvas-video={node.id} />
+    </GenerationMedia>;
 }
 
 function AudioNodeContent({ node, theme }: NodeContentRendererProps) {
@@ -635,12 +646,14 @@ function ImageContent({
     onDownloadBatchImage,
     onRetryBatchImage,
     onDeleteBatchImage,
+    onRetry,
 }: {
     node: CanvasNodeData;
     scale: number;
     onDownloadBatchImage?: (imageId: string) => void;
     onRetryBatchImage?: (imageId: string) => void;
     onDeleteBatchImage?: (imageId: string) => void;
+    onRetry?: () => void;
 }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const { t } = useTranslation();
@@ -648,6 +661,9 @@ function ImageContent({
     const images = node.metadata?.images || [];
     const primaryImageId = node.metadata?.primaryImageId || images[0]?.id;
     const primaryImage = images.find((image) => image.id === primaryImageId);
+    const { id } = useParams();
+    const task = useCanvasGenerationProgress(id, node.id, primaryImageId);
+    const status = node.metadata?.status === "error" && primaryImage?.status === "loading" ? "error" : primaryImage?.status || node.metadata?.status;
     const primaryContent = primaryImage?.content || node.metadata?.content;
     const primaryPreviewUrl = previewUrlFor(primaryImage?.storageKey || node.metadata?.storageKey);
     const primarySource = primaryContent
@@ -664,7 +680,7 @@ function ImageContent({
 
     return (
         <>
-            <div className="h-full w-full overflow-hidden rounded-xl">
+            <GenerationMedia className="size-full" loading={status === "loading"} failed={status === "error"} task={task} src={primarySource} fallbackSrc={primaryContent} fit={node.metadata?.freeResize ? "fill" : "contain"} error={primaryImage?.errorDetails || node.metadata?.errorDetails} actions={status === "error" && !primaryImage ? <Button size="sm" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onRetry?.(); }}>{t("canvas.node.retry")}</Button> : undefined}>
                 {primaryContent ? (
                     <AssetMedia
                         src={primarySource}
@@ -674,10 +690,8 @@ function ImageContent({
                         onDragStart={(event) => event.preventDefault()}
                         className={`pointer-events-none block h-full w-full select-none ${node.metadata?.freeResize ? "object-fill" : "object-contain"}`}
                     />
-                ) : (
-                    <ImageSlotStatus nodeId={node.id} image={primaryImage} />
-                )}
-            </div>
+                ) : null}
+            </GenerationMedia>
             {primaryImage?.status === "error" ? <BatchImageFailureActions onRetry={() => onRetryBatchImage?.(primaryImage.id)} onDelete={() => onDeleteBatchImage?.(primaryImage.id)} /> : null}
             {primaryImage?.content ? (
                 <Tooltip title={t("common.download")}><button type="button" className="pointer-events-none absolute left-2.5 top-2.5 z-30 flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium opacity-0 shadow-lg backdrop-blur-md transition hover:scale-[1.02] group-hover/node:pointer-events-auto group-hover/node:opacity-100" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.activeText }} onClick={(event) => (event.stopPropagation(), onDownloadBatchImage?.(primaryImage.id))}>
@@ -701,17 +715,6 @@ function BatchImageFailureActions({ onRetry, onDelete }: { onRetry: () => void; 
             <Button size="icon" className="rounded-lg shadow-sm [&_svg]:size-3.5" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }} onClick={(event) => (event.stopPropagation(), onDelete())} aria-label={t("common.delete")} title={t("common.delete")}>
                 <Trash2 className="size-3.5" />
             </Button>
-        </div>
-    );
-}
-
-function ImageSlotStatus({ nodeId, image }: { nodeId: string; image?: CanvasNodeImage }) {
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
-    const { t } = useTranslation();
-    const failed = image?.status === "error";
-    return (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center" style={{ background: theme.node.fill, color: failed ? theme.node.text : theme.node.activeStroke }}>
-            {failed ? <span className="text-xs leading-5">{image.errorDetails || t("canvas.node.failed")}</span> : <CanvasGenerationProgress nodeId={nodeId} slotId={image?.id} />}
         </div>
     );
 }

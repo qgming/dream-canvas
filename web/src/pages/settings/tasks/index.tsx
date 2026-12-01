@@ -24,6 +24,8 @@ import { AssetMedia } from "@/components/canvas/asset-media";
 import { assetUrl } from "@/services/api/assets";
 import { cancelGeneration, deleteGeneration, generationEnded, generationNeedsResolution, getGeneration, listGenerations, recoverGenerationQuery, resolveGeneration, resumeGeneration, type GenerationTask, type TaskResolution } from "@/services/api/tasks";
 import { GenerationProgress } from "@/components/generation-progress";
+import { GenerationMedia } from "@/components/generation-media";
+import { previewUrlFor } from "@/services/image-storage";
 import { captureSession } from "@/services/api/client";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useConfigStore } from "@/stores/use-config-store";
@@ -180,7 +182,7 @@ export default function TasksPage() {
                     </div>}
                     {task.status === "confirmation_required" ? <p className="text-sm text-muted-foreground">{appI18n.t("workspace.pendingOutcome")}</p> : null}
                     {task.text ? <pre className="whitespace-pre-wrap break-words text-sm leading-6">{task.text}</pre> : null}
-                    {(task.assetIds || []).map((id) => <div key={id} className="space-y-2">{task.capability !== "text" ? <AssetMedia kind={task.capability} src={assetUrl(id)} alt={appI18n.t("workspace.taskOutput")} controls className="max-h-96 max-w-full object-contain" /> : null}<a href={assetUrl(id)} target="_blank" rel="noreferrer" className="text-sm underline">{appI18n.t("workspace.viewOriginal")}</a></div>)}
+                    {task.capability === "image" || task.capability === "video" ? <TaskMediaOutputs key={task.id} task={task} /> : (task.assetIds || []).map((id) => <div key={id} className="space-y-2">{task.capability !== "text" ? <AssetMedia kind={task.capability} src={assetUrl(id)} alt={appI18n.t("workspace.taskOutput")} controls className="max-h-96 max-w-full object-contain" /> : null}<a href={assetUrl(id)} target="_blank" rel="noreferrer" className="text-sm underline">{appI18n.t("workspace.viewOriginal")}</a></div>)}
                     {task.input == null ? <div className="text-sm">{appI18n.t("workspace.submittedContent")}</div> : <Collapsible.Root className="group">
                         <Collapsible.Trigger asChild>
                             <button type="button" className="flex w-full items-center justify-between gap-3 rounded-sm text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -203,4 +205,21 @@ export default function TasksPage() {
             }}><EditorForm form={recoveryForm}><Field name="upstreamId" label={appI18n.t("workspace.upstreamId")} schema={z.string().trim().min(1, appI18n.t("workspace.required"))}><Input autoComplete="off" /></Field></EditorForm></Dialog>
         </section>
     );
+}
+
+function TaskMediaOutputs({ task }: { task: GenerationTask }) {
+    const observed = useRef(task.status !== "succeeded");
+    const ids = task.assetIds.length ? task.assetIds : [undefined];
+    const kind = task.capability === "video" ? "video" : "image";
+    const loading = !["succeeded", "failed", "cancelled"].includes(task.status);
+    return <div className="space-y-3">{ids.map((id, index) => {
+        const src = id ? assetUrl(id) : undefined;
+        const poster = previewUrlFor(src);
+        return <div key={index} className="space-y-2">
+            <GenerationMedia className="h-80 max-h-[50vh] w-full" loading={loading && !src} failed={!src && ["failed", "cancelled"].includes(task.status)} task={task} error={task.error} src={kind === "video" ? poster : src} index={index} fresh={observed.current && Boolean(src)} startedAt={Date.parse(task.createdAt)} arrivalKey={id ? `task:${task.id}:${id}` : undefined}>
+                {src ? <AssetMedia kind={kind} src={src} assetKey={`asset:${id}`} alt={appI18n.t("workspace.taskOutput")} videoPreview={kind === "video"} className="size-full object-contain" /> : null}
+            </GenerationMedia>
+            {src ? <a href={src} target="_blank" rel="noreferrer" className="text-sm underline">{appI18n.t("workspace.viewOriginal")}</a> : null}
+        </div>;
+    })}</div>;
 }

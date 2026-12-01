@@ -803,6 +803,9 @@ export default {
     "assistantPrompt": "描述想完成的创作或操作…",
     "assetDeleted": "资产已删除",
     "assetUnavailable": "素材暂时无法读取",
+    "preparingPreview": "正在准备预览…",
+    "previewUnavailable": "预览加载失败",
+    "mediaDecodeFailed": "成品已保存，但预览暂时无法读取。可重试加载预览。",
     "remoteProjectDeleted": "服务端项目已删除，当前页面内容仍保留",
     "remoteProjectUpdated": "项目已在其他页面或工具中更新",
     "savePreserved": "保存失败，未保存内容已保留",
@@ -837,7 +840,7 @@ export default {
         title: "梦想画布",
         description: "梦想画布：面向图片创作的 AI 画布工作台",
     },
-    theme: { toggle: "切换主题" },
+    theme: { toggle: "切换主题", cycle: "当前主题：{{current}}；点击切换为{{next}}" },
     common: {
         cancel: "取消",
         save: "保存",

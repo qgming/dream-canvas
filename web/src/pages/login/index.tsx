@@ -61,7 +61,6 @@ export default function HomePage() {
     const [loginOpen, setLoginOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     const theme = useThemeStore((state) => state.theme);
-    const setTheme = useThemeStore((state) => state.setTheme);
     const status = useQuery({ queryKey: authStatusKey, queryFn: getAuthStatus, refetchOnWindowFocus: true });
     const from = (location.state as { from?: string } | null)?.from;
     const target = from?.startsWith("/") && !from.startsWith("//") && !from.startsWith("/login") && from !== "/" ? from : "/canvas";
@@ -87,7 +86,7 @@ export default function HomePage() {
                     <nav aria-label={t("landing.navigation")} className="landing-nav">
                         <Button asChild variant="ghost" size="icon" title={t("landing.github")}><a href="https://github.com/qgming/dream-canvas" target="_blank" rel="noreferrer" aria-label={t("landing.github")}><img src="/icons/github.svg" alt="" className="size-4 dark:invert" /></a></Button>
                         <Button variant="ghost" size="icon" title={t("landing.switchLanguage")} aria-label={t("landing.switchLanguage")} onClick={() => void changeAppLocale(i18n.resolvedLanguage === "zh-CN" ? "en-US" : "zh-CN")}><Languages /></Button>
-                        <AnimatedThemeToggler theme={theme} onThemeChange={setTheme} title={t("theme.toggle")} />
+                        <AnimatedThemeToggler />
                         <span aria-hidden="true" className="landing-nav-divider" />
                         {user ? <Button asChild variant="default" className="landing-login"><Link to={closed && user.role === "admin" ? "/settings/site" : target}>{t(closed && user.role === "admin" ? "site.title" : "landing.enter")}</Link></Button> : <Button variant="default" className="landing-login" disabled={!ready || !status.data?.initialized} onClick={() => setLoginOpen(true)}>{t("workspace.login")}</Button>}
                     </nav>

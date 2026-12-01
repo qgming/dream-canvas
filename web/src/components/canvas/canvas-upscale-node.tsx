@@ -6,7 +6,8 @@ import type { CanvasNodeContext } from "@dream-canvas/plugin-sdk";
 import { ModelPicker } from "@/components/model-picker";
 import { ModelInputFields } from "@/components/model-parameters";
 import { Button } from "@/components/ui/button";
-import { GenerationProgress } from "@/components/generation-progress";
+import { GenerationMedia } from "@/components/generation-media";
+import { previewUrlFor } from "@/services/image-storage";
 import { useFeedback } from "@/hooks/use-feedback";
 import { useDownloadMedia } from "@/hooks/use-download-media";
 import { useOpenModelSettings } from "@/hooks/use-open-model-settings";
@@ -27,10 +28,10 @@ export function CanvasUpscaleContent({ ctx }: { ctx: CanvasNodeContext }) {
     const kind = upscaleResource(ctx.node)?.kind || "image";
     const progress = useCanvasGenerationProgress(projectId, ctx.node.id);
 
-    if (metadata?.status === "loading") return <div className="grid size-full place-items-center p-4"><GenerationProgress task={progress} /></div>;
     return <div className="group/upscale relative size-full overflow-hidden rounded-xl">
+        <GenerationMedia className="size-full" loading={metadata?.status === "loading"} failed={metadata?.status === "error"} task={progress} error={metadata?.errorDetails} src={kind === "video" ? previewUrlFor(metadata?.storageKey || content) : content}>
         {content ? <AssetMedia kind={kind} src={content} assetKey={metadata?.storageKey} alt={ctx.node.title} videoPreview={kind === "video"} data-canvas-video={kind === "video" ? ctx.node.id : undefined} className="size-full object-contain" /> : <div className="flex size-full flex-col items-center justify-center gap-3 p-4 text-center text-sm text-muted-foreground"><ScanLine className="size-7" /><span>{t("canvas.upscale.empty")}</span></div>}
-        {metadata?.status === "error" ? <div role="alert" className="absolute inset-x-0 top-0 max-h-full overflow-y-auto bg-background/95 p-3 text-xs leading-5 text-destructive">{metadata.errorDetails || t("workbench.generationFailed")}</div> : null}
+        </GenerationMedia>
         {content ? <div data-ui-overlay data-canvas-no-zoom data-canvas-shortcuts-ignore className="absolute right-2 top-2 z-10 opacity-0 transition-opacity group-hover/upscale:opacity-100 focus-within:opacity-100" onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}><Button variant="ghost" size="icon" className="bg-background/90" icon={<Download />} aria-label={t("common.download")} title={t("common.download")} onClick={(event) => { event.stopPropagation(); void download({ url: content, storageKey: metadata?.storageKey }, ctx.node.title); }} /></div> : null}
     </div>;
 }

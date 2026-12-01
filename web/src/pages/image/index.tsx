@@ -28,7 +28,7 @@ import { useAppUiStore } from "@/stores/use-app-ui-store";
 import { nanoid } from "nanoid";
 import { formatBytes, formatDuration, formatRatio } from "@/lib/image-utils";
 import { requestEdit, requestGeneration } from "@/services/api/image";
-import { GenerationProgress } from "@/components/generation-progress";
+import { GenerationMedia } from "@/components/generation-media";
 import { GenerationStateError, type GenerationOptions, type GenerationTask } from "@/services/api/tasks";
 import { Link } from "react-router-dom";
 import { ensureImagePreview, getImagePreviewRevision, previewUrlFor, resolveImageUrl, subscribeImagePreviews, uploadImage } from "@/services/image-storage";
@@ -59,6 +59,8 @@ type GenerationResult = {
     taskId?: string;
     image?: GeneratedImage;
     error?: string;
+    startedAt?: number;
+    fresh?: boolean;
 };
 
 type GenerationLog = {
@@ -96,6 +98,7 @@ export default function ImagePage() {
     const addAsset = useAssetStore((state) => state.addAsset);
     const { recordId: draftRecordId, setRecordId, prompt, setPrompt, selectedModel, setSelectedModel, parameters, setParameters, references, setReferences, clearDraft, hydrated: draftReady, error: draftError, load: loadDraft, retrySave: retryDraftSave } = useWorkbenchDraft("image");
     const [results, setResults] = useState<GenerationResult[]>([]);
+    const [freshHistory, setFreshHistory] = useState<Set<string>>(() => new Set());
     const [logs, setLogs] = useState<GenerationLog[]>([]);
     const [logsError, setLogsError] = useState("");
     const [logsLoading, setLogsLoading] = useState(true);
@@ -214,7 +217,7 @@ export default function ImagePage() {
         if (agentTaskId) updateAgentTask(agentTaskId, { status: "running", error: undefined });
         setPreviewLog(null);
         resultRecordId.current = recordId;
-        const slot: GenerationResult = { id: nanoid(), status: "pending" };
+        const slot: GenerationResult = { id: nanoid(), status: "pending", startedAt: Date.now() };
         setResults([slot]);
         const requestStartedAt = performance.now();
         setStartedAt(requestStartedAt);
@@ -329,6 +332,7 @@ export default function ImagePage() {
     const saveLog = async (log: GenerationLog) => {
         assertSession();
         const saved = await saveWorkbenchRecord("image", serializeLog(log));
+        if (log.status === "success") setFreshHistory((value) => new Set([...value, log.id]));
         await refreshLogs();
         return { ...log, recordVersion: saved.recordVersion };
     };
@@ -374,7 +378,7 @@ export default function ImagePage() {
                 images.push({ id: image.id, dataUrl: stored.url, ...(stored.storageKey ? { storageKey: stored.storageKey } : {}), durationMs: performance.now() - itemStartedAt, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType });
             }
             assertSession();
-            setResults((value) => value.flatMap((slot) => slot.id === slotId ? images.map((image, index) => ({ id: index === 0 ? slotId : image.id, status: "success" as const, image })) : [slot]));
+            setResults((value) => value.flatMap((slot) => slot.id === slotId ? images.map((image, index) => ({ ...slot, id: index === 0 ? slotId : image.id, status: "success" as const, fresh: true, image })) : [slot]));
             return images;
         } catch (error) {
             const status = error instanceof GenerationStateError && ["confirmation_required", "disconnected"].includes(error.status) ? error.status as "confirmation_required" | "disconnected" : "failed";
@@ -387,7 +391,7 @@ export default function ImagePage() {
         const snapshot = buildRequestSnapshot();
         if (!snapshot) return;
         setPreviewLog(null);
-        setResults((value) => updateResult(value, slotId, { status: "pending", error: undefined, image: undefined, taskState: undefined, taskId: undefined }));
+        setResults((value) => updateResult(value, slotId, { status: "pending", startedAt: Date.now(), fresh: false, error: undefined, image: undefined, taskState: undefined, taskId: undefined }));
         const retryStartedAt = performance.now();
         const recordId = nanoid();
         let images: GeneratedImage[] = [];
@@ -409,6 +413,7 @@ export default function ImagePage() {
                 <AnimatedSidePanel id="image-history-panel" open={desktop && historyPanelOpen} width="var(--secondary-sidebar-width)" panelClassName="thin-scrollbar min-h-0 overflow-y-auto border-r border-border bg-sidebar px-3 pb-4 pt-5 text-sidebar-foreground">
                     <WorkbenchHistory
                         kind="image"
+                        freshIds={freshHistory}
                         unavailable={logsLoading || Boolean(logsError)}
                         logs={logs}
                         activeLogId={previewLog?.id}
@@ -530,17 +535,7 @@ export default function ImagePage() {
                         <div className="thin-scrollbar min-h-0 flex-1 xl:overflow-y-auto">
                             {results.length ? (
                                 <div role="group" aria-label={t("imageWorkbench.resultGroup", { count: results.length })} className={cn("grid gap-4", singleResult ? "xl:h-full xl:grid-rows-[minmax(0,1fr)]" : "items-start [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]")}>
-                                    {results.map((result, index) =>
-                                        result.status === "success" && result.image ? (
-                                            <ResultImageCard key={result.id} image={result.image} index={index} single={singleResult} gallery={resultGallery} onSaveAsset={saveResultToAssets} />
-                                        ) : ["confirmation_required", "disconnected"].includes(result.status) ? (
-                                            <div key={result.id} className={cn("flex aspect-square min-w-0 flex-col items-center justify-center gap-4 rounded-lg border border-warning/25 p-5", singleResult && "xl:h-full xl:aspect-auto")}><GenerationProgress task={{ ...result.taskState, status: result.status, error: result.error }} /><Link className="text-xs underline" to={`/settings/tasks?taskId=${encodeURIComponent(result.taskId || "")}`}>{t("workspace.taskDetails")}</Link></div>
-                                        ) : result.status === "failed" ? (
-                                            <FailedImageCard key={result.id} single={singleResult} error={result.error || t("workbench.generationFailed")} onRetry={() => retryResult(result.id)} />
-                                        ) : (
-                                            <PendingImageCard key={result.id} single={singleResult} task={result.taskState} />
-                                        ),
-                                    )}
+                                    {results.map((result, index) => <ResultImageCard key={result.id} result={result} index={index} single={singleResult} gallery={resultGallery} onSaveAsset={saveResultToAssets} onRetry={() => void retryResult(result.id)} />)}
                                 </div>
                             ) : (
                                 <div className="flex min-h-[320px] flex-col items-center justify-center text-center lg:min-h-[480px]">
@@ -565,6 +560,7 @@ export default function ImagePage() {
             <Dialog title={t("workbench.logs")} side="bottom" open={logsOpen} onClose={() => setLogsOpen(false)}>
                 <WorkbenchHistory
                     kind="image"
+                    freshIds={freshHistory}
                     unavailable={logsLoading || Boolean(logsError)}
                     logs={logs}
                     activeLogId={previewLog?.id}
@@ -585,24 +581,31 @@ export default function ImagePage() {
 }
 
 function ResultImageCard({
-    image,
+    result,
     index,
     single,
     gallery,
     onSaveAsset,
+    onRetry,
 }: {
-    image: GeneratedImage;
+    result: GenerationResult;
     index: number;
     single: boolean;
     gallery: PreviewImage[];
     onSaveAsset: (image: GeneratedImage, index: number) => void;
+    onRetry: () => void;
 }) {
     const { t } = useTranslation();
     useSyncExternalStore(subscribeImagePreviews, getImagePreviewRevision);
+    const image = result.image;
+    const src = image ? single ? image.dataUrl : previewUrlFor(image.storageKey) || image.dataUrl : undefined;
+    const paused = result.status === "confirmation_required" || result.status === "disconnected";
     return (
         <div className={cn("@container min-w-0 overflow-hidden rounded-lg border border-border bg-card text-card-foreground", single && "xl:flex xl:h-full xl:min-h-min xl:flex-col")}>
-            <MediaPreview src={single ? image.dataUrl : previewUrlFor(image.storageKey) || image.dataUrl} previewSrc={image.dataUrl} alt={t("imageWorkbench.resultAlt", { count: index + 1 })} gallery={gallery} style={{ "--result-image-ratio": image.width > 0 && image.height > 0 ? `${image.width} / ${image.height}` : "1 / 1" } as CSSProperties} triggerClassName={cn("relative [aspect-ratio:var(--result-image-ratio)]", single && "xl:min-h-0 xl:flex-1 xl:aspect-auto")} className="absolute inset-0 size-full object-contain" />
-            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-3 py-2.5">
+            <GenerationMedia className={cn("[aspect-ratio:var(--result-image-ratio)]", single && "xl:min-h-0 xl:flex-1 xl:aspect-auto")} style={{ "--result-image-ratio": image && image.width > 0 && image.height > 0 ? `${image.width} / ${image.height}` : "1 / 1" } as CSSProperties} loading={result.status === "pending" || paused} failed={result.status === "failed"} error={result.error || t("workbench.generationFailed")} task={paused ? { ...result.taskState, status: result.status, error: result.error } : result.taskState} src={src} fallbackSrc={image?.dataUrl} fresh={result.fresh} startedAt={result.startedAt} arrivalKey={image ? `image-result:${image.id}` : undefined} index={index} actions={paused ? <Link className="text-xs underline" to={`/settings/tasks?taskId=${encodeURIComponent(result.taskId || "")}`}>{t("workspace.taskDetails")}</Link> : result.status === "failed" ? <Button variant="outline" size="sm" onClick={onRetry}>{t("workbench.retry")}</Button> : undefined}>
+                {image && src ? <MediaPreview src={src} previewSrc={image.dataUrl} alt={t("imageWorkbench.resultAlt", { count: index + 1 })} gallery={gallery} triggerClassName="absolute inset-0 size-full" className="size-full object-contain" /> : null}
+            </GenerationMedia>
+            {image ? <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-3 py-2.5">
                 <div className="flex min-w-0 items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">
                     <Tooltip title={`${image.width} × ${image.height}`}><span className="shrink-0" tabIndex={0}>{formatRatio(image.width, image.height)}</span></Tooltip>
                     <span className="truncate">{formatBytes(image.bytes)}</span>
@@ -619,43 +622,7 @@ function ResultImageCard({
                         </Button>
                     </Tooltip>
                 </div>
-            </div>
-        </div>
-    );
-}
-
-function PendingImageCard({ task, single }: { task?: GenerationTask; single: boolean }) {
-    return (
-        <div className={cn("relative aspect-square overflow-hidden rounded-lg border border-dashed border-border bg-card", single && "xl:h-full xl:aspect-auto")}>
-            <div
-                className="absolute inset-0 opacity-60"
-                style={{
-                    backgroundImage: "radial-gradient(circle, var(--border) 1.4px, transparent 1.6px)",
-                    backgroundSize: "16px 16px",
-                }}
-            />
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-muted-foreground ">
-                <GenerationProgress task={task} />
-            </div>
-        </div>
-    );
-}
-
-function FailedImageCard({ error, onRetry, single }: { error: string; onRetry: () => void; single: boolean }) {
-    const { t } = useTranslation();
-    return (
-        <div className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border border-destructive/25 bg-destructive/5", single && "xl:h-full")}>
-            <div className={cn("flex aspect-square flex-col items-center justify-center gap-3 p-5 text-center", single && "xl:flex-1 xl:aspect-auto")}>
-                <div className="text-sm font-medium text-destructive">{t("workbench.failed")}</div>
-                <p className="!mb-0 !text-xs !text-destructive">
-                    {error}
-                </p>
-            </div>
-            <div className="flex shrink-0 justify-end border-t border-destructive/25 p-3">
-                <Button variant="destructive" size="sm" onClick={onRetry}>
-                    {t("workbench.retry")}
-                </Button>
-            </div>
+            </div> : null}
         </div>
     );
 }

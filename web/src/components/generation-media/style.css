@@ -1,0 +1,18 @@
+.generation-media { background: var(--card); transition: background-color 480ms; }
+.generation-media-status { animation: generation-status-in 500ms 300ms both; }
+.generation-media-status[data-paused] { animation: none; }
+.generation-media-status > [role="status"] { max-width: 100%; border-radius: 8px; background: color-mix(in srgb, var(--card) 88%, transparent); padding: 5px 9px; }
+.generation-media-arrived { animation: generation-status-out 800ms both; }
+.generation-status-text { position: relative; display: inline-block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.generation-status-text > :first-child { opacity: .55; }
+.generation-status-window { position: absolute; inset: 0 auto 0 -96px; width: 96px; overflow: hidden; color: var(--foreground); mask-image: linear-gradient(90deg, transparent, #000 35%, #000 65%, transparent); animation: generation-sheen 1700ms linear infinite; }
+.generation-status-copy { display: block; width: max-content; white-space: nowrap; transform: translateX(96px); animation: generation-sheen-copy 1700ms linear infinite; }
+.generation-status-text[data-paused] .generation-status-window { display: none; }
+@keyframes generation-status-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes generation-status-out { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes generation-sheen { to { transform: translateX(calc(var(--status-width) + 96px)); } }
+@keyframes generation-sheen-copy { to { transform: translateX(calc(-1 * var(--status-width))); } }
+@media (prefers-reduced-motion: reduce) {
+    .generation-media, .generation-media-status { animation: none; transition-duration: 200ms; }
+    .generation-status-window { display: none; }
+}

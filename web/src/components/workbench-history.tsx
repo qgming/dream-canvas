@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/display";
 import { Menu, Tooltip } from "@/components/ui/popover";
 import { previewUrlFor } from "@/services/image-storage";
 import { cn } from "@/lib/utils";
+import { GenerationMedia } from "@/components/generation-media";
 
 type HistoryRecord = {
     id: string;
@@ -13,13 +14,17 @@ type HistoryRecord = {
     status: string;
     images?: { storageKey?: string; dataUrl: string }[];
     video?: { storageKey: string };
+    error?: string;
+    createdAt?: number;
+    durationMs?: number;
 };
 
-export function WorkbenchHistory<T extends HistoryRecord>({ kind, logs, unavailable, activeLogId, onCreateSession, onDeleteLog, onPreviewLog }: {
+export function WorkbenchHistory<T extends HistoryRecord>({ kind, logs, unavailable, activeLogId, freshIds, onCreateSession, onDeleteLog, onPreviewLog }: {
     kind: "image" | "video";
     logs: T[];
     unavailable?: boolean;
     activeLogId?: string;
+    freshIds?: Set<string>;
     onCreateSession: () => void;
     onDeleteLog: (log: T) => void;
     onPreviewLog: (log: T) => void;
@@ -36,13 +41,13 @@ export function WorkbenchHistory<T extends HistoryRecord>({ kind, logs, unavaila
             </Tooltip>
         </div>
         <div className="space-y-3">
-            {logs.map((log) => <HistoryCard key={log.id} kind={kind} log={log} active={activeLogId === log.id} onPreview={() => onPreviewLog(log)} onDelete={() => onDeleteLog(log)} />)}
+            {logs.map((log) => <HistoryCard key={log.id} kind={kind} log={log} fresh={freshIds?.has(log.id)} active={activeLogId === log.id} onPreview={() => onPreviewLog(log)} onDelete={() => onDeleteLog(log)} />)}
             {!logs.length && !unavailable ? <div className="flex min-h-40 items-center justify-center text-center text-sm text-muted-foreground">{t("workbench.noLogs")}</div> : null}
         </div>
     </>;
 }
 
-function HistoryCard({ kind, log, active, onPreview, onDelete }: { kind: "image" | "video"; log: HistoryRecord; active: boolean; onPreview: () => void; onDelete: () => void }) {
+function HistoryCard({ kind, log, fresh, active, onPreview, onDelete }: { kind: "image" | "video"; log: HistoryRecord; fresh?: boolean; active: boolean; onPreview: () => void; onDelete: () => void }) {
     const { t } = useTranslation();
     const image = log.images?.find((item) => item.storageKey || item.dataUrl);
     const preview = kind === "video" ? previewUrlFor(log.video?.storageKey) : previewUrlFor(image?.storageKey) || image?.dataUrl;
@@ -53,9 +58,11 @@ function HistoryCard({ kind, log, active, onPreview, onDelete }: { kind: "image"
     const Icon = kind === "video" ? Video : ImageIcon;
 
     return <div className={cn("group relative rounded-lg border border-border bg-card", active && "ring-2 ring-ring ring-offset-2 ring-offset-sidebar")}>
-        <Tooltip title={log.title}><button type="button" className="relative block aspect-[4/3] w-full overflow-hidden rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background" onClick={onPreview} aria-label={log.title} aria-pressed={active}>
+        <GenerationMedia className="aspect-[4/3] w-full rounded-lg" loading={["pending", "confirmation_required", "disconnected"].includes(log.status)} failed={log.status === "failed"} error={log.error} task={{ status: log.status === "pending" ? "running" : log.status === "success" ? "succeeded" : log.status, error: log.error }} label={log.status === "pending" ? t("workbench.generating") : undefined} src={cover} fallbackSrc={kind === "image" ? image?.dataUrl : undefined} fit="cover" fresh={fresh} startedAt={log.createdAt ? log.createdAt - (kind === "image" ? log.durationMs || 0 : 0) : undefined} arrivalKey={`history:${kind}:${log.id}`} actions={log.status !== "success" ? <button type="button" className="text-xs underline" onClick={onPreview}>{t("workspace.taskDetails")}</button> : undefined}>
+        <Tooltip title={log.title}><button type="button" className="relative block size-full overflow-hidden rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background" onClick={onPreview} aria-label={log.title} aria-pressed={active}>
             {cover && coverErrors < (kind === "image" ? 2 : 1) ? <img src={cover} alt={log.title} loading="lazy" className="absolute inset-0 size-full object-cover" onError={() => setCoverErrors((value) => value + 1)} /> : <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-xs text-muted-foreground"><Icon className="size-6 text-foreground" /><span>{t(status)}</span></div>}
         </button></Tooltip>
+        </GenerationMedia>
         <div className="absolute bottom-2 right-2">
             <Menu placement="bottomRight" items={[{ key: "delete", label: t("common.delete"), icon: <Trash2 />, danger: true, onClick: onDelete }]}>
                 <Button variant="ghost" size="icon" className="pointer-events-none size-7 bg-popover text-popover-foreground opacity-0 hover:bg-accent group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 data-[state=open]:pointer-events-auto data-[state=open]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100" icon={<Ellipsis />} aria-label={t("ui.moreActions")} />
