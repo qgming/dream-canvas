@@ -38,7 +38,7 @@ import { useAppUiStore } from "@/stores/use-app-ui-store";
 import type { ReferenceImage } from "@/types/image";
 import i18n from "@/i18n";
 import { readWorkbenchRecords, saveWorkbenchRecord, deleteWorkbenchRecord } from "@/services/api/workbench-records";
-import { assetId } from "@/services/api/assets";
+import { assetDownloadUrl, assetId } from "@/services/api/assets";
 import { inputHelp, inputLabel, inputVisible } from "@/lib/model-inputs";
 import { keyframeModeInput } from "./video-modes";
 
@@ -612,6 +612,7 @@ export default function VideoPage() {
 function ResultVideoCard({ result, onSaveAsset, onRetry, onReload, running }: { result: GenerationResult; onSaveAsset: (video: GeneratedVideo) => void; onRetry: () => void; onReload: () => void; running: boolean }) {
     const { t } = useTranslation();
     const video = result.video;
+    const downloadUrl = video ? assetId(video.storageKey) || assetId(video.url) : undefined;
     const paused = result.status === "confirmation_required" || result.status === "disconnected";
     const poster = previewUrlFor(video?.storageKey);
     return (
@@ -635,7 +636,7 @@ function ResultVideoCard({ result, onSaveAsset, onRetry, onReload, running }: { 
                     </Tooltip>
                     <Tooltip title={t("workbench.downloadLocal")}>
                         <Button asChild size="sm" aria-label={t("workbench.downloadLocal")}>
-                            <a href={video.url} download><Download className="size-3.5" /><span className="hidden @min-[26rem]:inline">{t("workbench.downloadLocal")}</span></a>
+                            <a href={downloadUrl ? assetDownloadUrl(downloadUrl) : video.url} download><Download className="size-3.5" /><span className="hidden @min-[26rem]:inline">{t("workbench.downloadLocal")}</span></a>
                         </Button>
                     </Tooltip>
                 </div>

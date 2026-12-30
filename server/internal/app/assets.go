@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -152,11 +153,29 @@ func (a *App) assetFile(c *gin.Context) {
 	stat, err := file.Stat()
 	if err != nil { respondError(c, err); return }
 	c.Header("Content-Type", asset.MimeType)
-	c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": asset.Title}))
+	disposition := "inline"
+	if c.Query("download") == "1" { disposition = "attachment"; c.Header("Cache-Control", "no-store") } else { c.Header("Cache-Control", "private, max-age=86400") }
+	filename := assetDownloadFilename(asset)
+	c.Header("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": filename}))
 	c.Header("Content-Security-Policy", "sandbox")
-	c.Header("Cache-Control", "private, max-age=86400")
 	c.Header("ETag", fmt.Sprintf("\"%s-%d-%d\"", asset.ID, stat.Size(), stat.ModTime().UnixNano()))
-	http.ServeContent(c.Writer, c.Request, asset.Title, stat.ModTime(), file)
+	http.ServeContent(c.Writer, c.Request, filename, stat.ModTime(), file)
+}
+
+func assetDownloadFilename(asset Asset) string {
+	name := strings.TrimSpace(asset.Title)
+	if name == "" || name == "生成成品" { name = asset.Kind + "-" + asset.ID[:8] }
+	name = strings.Map(func(character rune) rune {
+		if character < 32 || strings.ContainsRune(`\/:*?"<>|`, character) { return '_' }
+		return character
+	}, name)
+	extension := filepath.Ext(asset.Path)
+	if currentExtension := filepath.Ext(name); currentExtension != "" {
+		if strings.EqualFold(currentExtension, extension) { return name }
+		currentType, _, err := mime.ParseMediaType(mime.TypeByExtension(currentExtension))
+		if err == nil && currentType != "" { name = strings.TrimSuffix(name, currentExtension) }
+	}
+	return name + extension
 }
 
 type assetSaveInput struct {

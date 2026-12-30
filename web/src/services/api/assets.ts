@@ -19,6 +19,15 @@ export type AssetStorageOption = { id: string; name: string; default: boolean };
 export const listAssetStorages = () => apiRequest<AssetStorageOption[]>("/asset-storages");
 export const migrateAsset = (id: string, storageId: string, expectedUpdatedAt: string) => apiRequest<{ queued: boolean }>(`/assets/${encodeURIComponent(id)}/migrate`, jsonRequest("POST", { storageId, expectedUpdatedAt }));
 export const assetUrl = (id: string) => `/api/assets/${encodeURIComponent(id)}/file`;
+export const assetDownloadUrl = (id: string) => `${assetUrl(id)}?download=1`;
+export function downloadAssetFile(id: string) {
+    const link = document.createElement("a");
+    link.href = assetDownloadUrl(id);
+    link.download = "";
+    document.body.append(link);
+    link.click();
+    link.remove();
+}
 export const assetId = (key = "") => key.startsWith("asset:") ? key.slice(6) : /^\/api\/assets\/([^/]+)\/(?:file|preview)$/.exec(key)?.[1];
 export const listAssets = () => apiRequest<ServerAsset[]>("/assets");
 export const listDeletingAssets = () => apiRequest<ServerAsset[]>("/assets?deleting=true");

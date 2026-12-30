@@ -20,15 +20,14 @@ import { Pagination } from "@/components/ui/pagination";
 import { Choice } from "@/components/ui/choice";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge as Tag } from "@/components/ui/display";
-import { saveAs } from "file-saver";
 import { useTranslation } from "react-i18next";
 
 import { useCopyText } from "@/hooks/use-copy-text";
 import { formatBytes, formatDuration, formatRatio } from "@/lib/image-utils";
-import { getMediaBlob, uploadMediaFile, type UploadedFile } from "@/services/file-storage";
-import { getImageBlob, getImagePreviewRevision, subscribeImagePreviews, uploadImage } from "@/services/image-storage";
+import { uploadMediaFile, type UploadedFile } from "@/services/file-storage";
+import { getImagePreviewRevision, subscribeImagePreviews, uploadImage } from "@/services/image-storage";
 import { assetCoverUrl, useAssetStore, type Asset, type AssetKind, type ImageAsset } from "@/stores/use-asset-store";
-import { moveAsset, retryAssetCleanup, type AssetProject, type ServerAsset } from "@/services/api/assets";
+import { assetId, downloadAssetFile, moveAsset, retryAssetCleanup, type AssetProject, type ServerAsset } from "@/services/api/assets";
 import { captureSession } from "@/services/api/client";
 import { AssetStorageDialog } from "./components/asset-storage-dialog";
 import { useAssetProjects } from "./use-asset-projects";
@@ -223,19 +222,11 @@ function AssetProjectContents({ project, projects }: { project: AssetProject; pr
         copyText(asset.data.content, t("assets.textCopied"));
     };
 
-    const downloadImage = async (asset: Asset) => {
+    const downloadImage = (asset: Asset) => {
         if (asset.kind === "text") return;
-        try {
-            const blob = await readAssetMediaBlob(asset);
-            if (!blob) {
-                notify.error(t("assets.downloadFailed"));
-                return;
-            }
-            const ext = asset.data.mimeType?.split("/")[1]?.split("+")[0] || (asset.kind === "audio" ? "mp3" : asset.kind === "video" ? "mp4" : "png");
-            saveAs(blob, `${asset.title || "asset"}.${ext}`);
-        } catch {
-            notify.error(t("assets.downloadFailed"));
-        }
+        const id = assetId(asset.data.storageKey);
+        if (id) downloadAssetFile(id);
+        else notify.error(t("assets.downloadFailed"));
     };
 
     const confirmDelete = async () => {
@@ -507,18 +498,6 @@ function AssetStorageStatus({ asset }: { asset: Asset }) {
         <Button variant="ghost" title={cloudLabel} aria-label={`${storageName} · ${cloudLabel}`} aria-busy={cloudState === "syncing" || undefined} disabled={asset.kind !== "text" && !saved} className={cloudStatus.className} onClick={() => setOpen(true)}><cloudStatus.Icon /><span>{storageName}</span></Button>
         <AssetStorageDialog asset={asset} open={open} onClose={() => setOpen(false)} />
     </div>;
-}
-
-async function readAssetMediaBlob(asset: Exclude<Asset, { kind: "text" }>) {
-    const storageKey = asset.data.storageKey;
-    if (storageKey) {
-        const stored = asset.kind === "image" ? await getImageBlob(storageKey) : await getMediaBlob(storageKey);
-        if (stored) return stored;
-    }
-    const url = asset.kind === "image" ? asset.data.dataUrl || asset.coverUrl : asset.data.url;
-    if (!url) return null;
-    const response = await fetch(url);
-    return response.ok ? response.blob() : null;
 }
 
 function assetSummary(asset: Asset) {

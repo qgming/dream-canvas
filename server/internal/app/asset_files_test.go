@@ -10,6 +10,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"mime"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -181,6 +182,12 @@ func TestGeneratedAssetRetryAndPCMExtension(test *testing.T) {
 	pcm := make([]byte, 256)
 	asset, err = application.saveGeneratedAsset(context.Background(), GenerationTask{ID: identifier(), UserID: "owner", Capability: "audio"}, 0, bytes.NewReader(pcm), "audio/pcm", suggestedPolicy()); if err != nil { test.Fatal(err) }
 	if asset.Path != asset.ID+".pcm" || asset.MimeType != "audio/pcm" { test.Fatal("headerless PCM did not retain its declared format") }
+	for _, item := range []struct { asset Asset; extension string }{{failed, ".png"}, {asset, ".pcm"}} {
+		response := httptest.NewRecorder()
+		assetFileTestRouter(application).ServeHTTP(response, httptest.NewRequest("GET", "/api/assets/"+item.asset.ID+"/file?download=1", nil))
+		disposition, parameters, err := mime.ParseMediaType(response.Header().Get("Content-Disposition"))
+		if err != nil || disposition != "attachment" || response.Code != 200 || response.Header().Get("Cache-Control") != "no-store" || parameters["filename"] != item.asset.Kind+"-"+item.asset.ID+item.extension { test.Fatalf("download filename does not use the recorded original format: %d %q", response.Code, response.Header().Get("Content-Disposition")) }
+	}
 }
 
 func TestStoredOriginalReadPreviewToolsAndCleanup(test *testing.T) {

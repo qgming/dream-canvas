@@ -33,6 +33,7 @@ import { GenerationStateError, type GenerationOptions, type GenerationTask } fro
 import { Link } from "react-router-dom";
 import { ensureImagePreview, getImagePreviewRevision, previewUrlFor, resolveImageUrl, subscribeImagePreviews, uploadImage } from "@/services/image-storage";
 import { useAssetStore } from "@/stores/use-asset-store";
+import { assetDownloadUrl, assetId } from "@/services/api/assets";
 import { useWorkbenchAgentStore } from "@/stores/use-workbench-agent-store";
 import type { ReferenceImage } from "@/types/image";
 import i18n from "@/i18n";
@@ -598,6 +599,7 @@ function ResultImageCard({
     const { t } = useTranslation();
     useSyncExternalStore(subscribeImagePreviews, getImagePreviewRevision);
     const image = result.image;
+    const downloadUrl = image ? assetId(image.storageKey) || assetId(image.dataUrl) : undefined;
     const src = image ? single ? image.dataUrl : previewUrlFor(image.storageKey) || image.dataUrl : undefined;
     const paused = result.status === "confirmation_required" || result.status === "disconnected";
     return (
@@ -618,7 +620,7 @@ function ResultImageCard({
                     </Tooltip>
                     <Tooltip title={t("workbench.downloadLocal")}>
                         <Button asChild size="sm" aria-label={t("workbench.downloadLocal")}>
-                            <a href={image.dataUrl} download><Download className="size-3.5" /><span className="hidden @min-[26rem]:inline">{t("workbench.downloadLocal")}</span></a>
+                            <a href={downloadUrl ? assetDownloadUrl(downloadUrl) : image.dataUrl} download><Download className="size-3.5" /><span className="hidden @min-[26rem]:inline">{t("workbench.downloadLocal")}</span></a>
                         </Button>
                     </Tooltip>
                 </div>
